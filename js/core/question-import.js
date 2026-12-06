@@ -2,6 +2,33 @@ export const QUESTION_DOCUMENT_MAX_BYTES = 900_000;
 export const QUESTION_CHUNK_TARGET_BYTES = 700_000;
 export const QUESTION_CHUNK_STORAGE_MODE = "chunked-v1";
 
+// 一括登録で受け付ける文字数の上限。問題文は改訂20で500から2,000文字にした
+// （空欄の多い長文の穴埋めなど）。
+// The longest texts the bulk import takes. They check the data, not the
+// storage: the questions are kept in documents of about 700KB. The question
+// text went from 500 to 2,000 characters in revision 20, for long
+// fill-in-the-blank passages.
+export const QUESTION_TEXT_LIMITS = Object.freeze({
+  subject: 80,
+  subcategory: 80,
+  question: 2000,
+  explanation: 2000
+});
+
+export function questionTextLengthIssues({ subject = "", subcategories = [], question = "", explanation = "" }, rowNo) {
+  const limits = QUESTION_TEXT_LIMITS;
+  const issues = [];
+  if (subcategories.some(item => String(item).length > limits.subcategory)) {
+    issues.push(`行${rowNo}: subCategories は1件${limits.subcategory}文字以内にしてください。`);
+  }
+  if (subject.length > limits.subject) issues.push(`行${rowNo}: subject は${limits.subject}文字以内にしてください。`);
+  if (question.length > limits.question) issues.push(`行${rowNo}: question は${limits.question}文字以内にしてください。`);
+  if (explanation.length > limits.explanation) {
+    issues.push(`行${rowNo}: explanation は${limits.explanation}文字以内にしてください。`);
+  }
+  return issues;
+}
+
 export function normalizeImportAssetPath(value) {
   return String(value || "")
     .trim()

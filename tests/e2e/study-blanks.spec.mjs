@@ -244,10 +244,23 @@ test("@authenticated JSONの distractors と問題管理の「間違いの選択
     explanation: "",
     distractors: { a: ["代行"] }
   };
-  const { email, password, blockedRequests, dialogs } = await signInAndImport(page, [SECRETARY, arrayForm, notBlank, ...FILLERS]);
+  // 改訂20: a passage longer than the 500 characters taken before.
+  const longPassage = {
+    subject: SUBJECT,
+    subcategories: ["第5章", "長文"],
+    question: `長文の穴埋めについて空欄を埋めよ。\n秘書は上司を【a】し、決裁・人事・契約といった【b】を持たない。${"上司が本来の仕事に専念できるよう、周辺の業務を引き受ける。".repeat(40)}`,
+    answers: ["補佐", "権限"],
+    orderedAnswers: true,
+    explanation: ""
+  };
+  expect(longPassage.question.length).toBeGreaterThan(1000);
+  expect(longPassage.question.length).toBeLessThanOrEqual(2000);
+  const { email, password, blockedRequests, dialogs } = await signInAndImport(page, [SECRETARY, arrayForm, notBlank, ...FILLERS, longPassage]);
   expect(dialogs.join("\n")).toContain(
     "行3: distractors は、問題文に【a】【b】…の空欄があり、空欄の数と answers の数が同じ問題だけで使われるため、登録しません。"
   );
+  expect(dialogs.join("\n")).not.toContain("文字以内にしてください");
+  await expect(page.locator("#questionTableBody")).toContainText("長文の穴埋めについて空欄を埋めよ。");
 
   // The form shows the question's own wrong choices.
   const secretaryRow = page.locator("#questionTableBody tr", { hasText: "秘書の本分は、上司が" });

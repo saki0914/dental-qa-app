@@ -5,10 +5,30 @@ import {
   createQuestionChunkStorage,
   estimateQuestionDocumentBytes,
   normalizeImportAssetPath,
+  QUESTION_TEXT_LIMITS,
+  questionTextLengthIssues,
   restoreQuestionsFromChunks,
   resolveImportImageFile,
   splitQuestionsIntoChunks
 } from "../../js/core/question-import.js";
+
+test("一括登録の文字数の上限: 問題文は2,000文字まで（改訂20で500から変更）", () => {
+  assert.deepEqual(QUESTION_TEXT_LIMITS, { subject: 80, subcategory: 80, question: 2000, explanation: 2000 });
+  // A 602-character fill-in-the-blank passage, stopped at 500 before.
+  assert.deepEqual(questionTextLengthIssues({ subject: "小児歯科学", subcategories: ["Ⅱ編2章"], question: "あ".repeat(602) }, 196), []);
+  assert.deepEqual(questionTextLengthIssues({ question: "あ".repeat(2000), explanation: "い".repeat(2000) }, 1), []);
+  assert.deepEqual(questionTextLengthIssues({
+    subject: "教".repeat(81),
+    subcategories: ["章", "分".repeat(81)],
+    question: "問".repeat(2001),
+    explanation: "解".repeat(2001)
+  }, 7), [
+    "行7: subCategories は1件80文字以内にしてください。",
+    "行7: subject は80文字以内にしてください。",
+    "行7: question は2000文字以内にしてください。",
+    "行7: explanation は2000文字以内にしてください。"
+  ]);
+});
 
 test("画像参照パスを一括登録用に正規化する", () => {
   assert.equal(normalizeImportAssetPath(" ./Images\\Chapter1.PNG "), "images/chapter1.png");

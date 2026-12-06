@@ -15,6 +15,7 @@ import {
 } from "../core/text-utils.js";
 import {
   estimateQuestionDocumentBytes,
+  questionTextLengthIssues,
   resolveImportImageFile,
   splitQuestionsIntoChunks
 } from "../core/question-import.js";
@@ -133,10 +134,7 @@ function validateBulkImportItems(rawItems) {
     if (!question) issues.push(`行${rowNo}: question が空です。`);
     if (!answers.length) issues.push(`行${rowNo}: answers が空です。`);
     if (answers.some(a => !String(a).trim())) issues.push(`行${rowNo}: answers に空要素があります。`);
-    if (subcategories.some(s => s.length > 80)) issues.push(`行${rowNo}: subCategories は1件80文字以内にしてください。`);
-    if (subject.length > 80) issues.push(`行${rowNo}: subject は80文字以内にしてください。`);
-    if (question.length > 500) issues.push(`行${rowNo}: question は500文字以内にしてください。`);
-    if (explanation.length > 2000) issues.push(`行${rowNo}: explanation は2000文字以内にしてください。`);
+    issues.push(...questionTextLengthIssues({ subject, subcategories, question, explanation }, rowNo));
     if (raw.orderedAnswers !== undefined && typeof raw.orderedAnswers !== "boolean") {
       issues.push(`行${rowNo}: orderedAnswers は true または false で指定してください。`);
     }
