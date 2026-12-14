@@ -1362,3 +1362,89 @@
       white-space:nowrap;
       border:0;
     }
+    /* 問題文・解説の表（改訂21）: | 見出し | … | の行を表で表示する。広い表は表だけが横にスクロールし、1列目は左に残る */
+    .study-card{
+      --study-table-line:#c8d5da;
+      --study-table-head:#e8f1f4;
+      --study-table-first:#f6f9fa;
+    }
+    .study-table-wrap{
+      max-width:100%;
+      margin:.55em 0 .75em;
+      overflow-x:auto;
+      overscroll-behavior-x:contain;
+      -webkit-overflow-scrolling:touch;
+      border:1px solid var(--study-table-line);
+      border-radius:8px;
+      /* 右にまだ列があるときは右端に影が出る（右端までスクロールすると消える） */
+      background:
+        linear-gradient(to left,var(--study-surface) 40%,rgba(255,255,255,0)) right center/28px 100% no-repeat local,
+        radial-gradient(farthest-side at 100% 50%,rgba(21,38,46,.2),rgba(21,38,46,0)) right center/12px 100% no-repeat scroll,
+        var(--study-surface);
+    }
+    .study-table{
+      width:100%;
+      border-collapse:separate;
+      border-spacing:0;
+      line-height:1.55;
+    }
+    .study-table th,
+    .study-table td{
+      position:static;
+      padding:.4em .35em;
+      border:0;
+      border-right:1px solid var(--study-table-line);
+      border-bottom:1px solid var(--study-table-line);
+      background:transparent;
+      color:var(--study-ink);
+      font-size:14px;
+      font-weight:400;
+      text-align:left;
+      vertical-align:top;
+      white-space:pre-wrap;
+      overflow-wrap:anywhere;
+    }
+    .study-table th{background:var(--study-table-head);font-weight:700}
+    .study-table tr > :last-child{border-right:0}
+    .study-table tbody tr:last-child > *{border-bottom:0}
+    .study-table tr > :first-child{position:sticky;left:0;z-index:1}
+    .study-table tbody tr > :first-child{background:var(--study-table-first)}
+    .study-table thead tr > :first-child{z-index:2}
+    /* 列が数文字より細くならないように（足りなければ表を横にスクロールする） */
+    .study-table-cell{min-width:3.5em}
+    .study-table .study-blank{min-width:3.4em;margin:0}
+    .study-table .study-blank-line{width:2.2em}
+    /* 答えたあとも表の幅がなるべく変わらないよう、セルの中の答えは詰めて表示する
+       （正解は色だけ、不正解は✕と、その下に正答） */
+    .study-table .study-blank-word{margin:0;padding:0 .2em;border-radius:6px}
+    .study-table .study-blank-word.is-nowrap{white-space:normal}
+    .study-table .study-blank-word.is-right .study-blank-mark{display:none}
+    .study-table .study-blank-word.is-correction{display:block;width:fit-content;margin-top:.25em}
+    .study-table .study-blank-mark{width:.9em;height:.9em;margin-right:.12em}
+    /* iPad版: 表の空欄は、そのセルの中に書いて答える */
+    .study-cell-field{display:inline}
+    .study-cell-input{
+      display:inline-block;
+      width:7em;
+      max-width:100%;
+      min-height:40px;
+      margin:0 .15em;
+      padding:6px 10px;
+      border:1.5px solid #b6c4c9;
+      border-radius:8px;
+      background:#fff;
+      color:var(--study-ink);
+      font-family:inherit;
+      font-size:16px;
+      font-weight:400;
+      vertical-align:middle;
+    }
+    .study-cell-input::placeholder{color:#8a9ba1}
+    .study-cell-input:focus{border-color:var(--study-accent);outline:2px solid var(--study-accent);outline-offset:1px}
+    .study-cell-input.is-right{border-color:var(--study-ok);background:var(--study-ok-soft);color:var(--study-ok)}
+    .study-cell-input.is-wrong{border-color:var(--study-ng);background:var(--study-ng-soft);color:var(--study-ng)}
+    .study-cell-ref{font-weight:700}
+    .study-cell-answer[hidden]{display:none}
+    .study-table .study-cell-input{width:8em;min-width:5em;max-width:100%;margin:.1em 0}
+    .study-table .study-cell-answer .study-blank-word{margin-left:.25em}
+    .study-table .study-cell-answer .study-blank-word.is-correction{display:inline-block;margin-top:0}

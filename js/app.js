@@ -29,7 +29,14 @@ import {
   isCorrectChoiceSelection,
   parseChoiceQuestion
 } from "./core/question-choices.js";
-import { buildBlankChoices, createBlankChoicePool, parseBlankQuestion, shuffleChoices } from "./core/question-blanks.js";
+import {
+  buildBlankChoices,
+  createBlankChoicePool,
+  parseBlankQuestion,
+  shuffleChoices,
+  splitTextAtBlanks
+} from "./core/question-blanks.js";
+import { displayBlocks, textHasTable } from "./core/question-tables.js";
 import {
   calculateStudyCounters,
   filterQuestionsForStudy,
@@ -123,6 +130,10 @@ let studyChoiceState = null;
 // { questionId, question, parsed, pool, blanks: [{ letter, index, answer,
 // choices, picked }], result, revealed } (revision 19).
 let studyBlankState = null;
+// The iPad version's question whose table has blanks: they are inputs in
+// their cells. { questionId, parsed, result: { marks } | null, revealed }
+// (revision 21).
+let studyCellInputState = null;
 
 const el = {
   cloudStatus: document.getElementById("cloudStatus"),
@@ -907,6 +918,8 @@ function renderStudyQuestionCard(q) {
   const choice = q ? parseChoiceQuestion(q) : null;
   // 穴埋め問題は、iPhone版では空欄を押して4択で答える（改訂19）。
   const blank = q && !choice && deviceMode === "iphone" ? parseBlankQuestion(q) : null;
+  // 表のセルに空欄がある問題は、iPad版ではセルの中に書いて答える（改訂21）。
+  const cellBlanks = q && !choice && deviceMode !== "iphone" ? parseStudyCellBlanks(q) : null;
   studyCardQuestion = q || null;
   studyChoiceState = choice
     ? { questionId: q.id, choice, selected: [], result: null, revealed: false }
@@ -921,6 +934,9 @@ function renderStudyQuestionCard(q) {
       result: null,
       revealed: false
     }
+    : null;
+  studyCellInputState = cellBlanks
+    ? { questionId: q.id, parsed: cellBlanks, result: null, revealed: false }
     : null;
   renderStudyQuestionHead(q, choice);
 
@@ -939,20 +955,22 @@ function renderStudyQuestionCard(q) {
   }
 
   if (blank) renderStudyBlankQuestion();
-  else el.question.textContent = choice ? choice.stem : formatDisplayText(q.question);
+  else if (cellBlanks) el.question.replaceChildren(...createStudyRichText(q.question, { blankMode: "input" }));
+  else renderStudyText(el.question, choice ? choice.stem : formatDisplayText(q.question));
   renderQuestionImage(q);
   if (choice) {
     // Filled with the verdict and the correct options when they are shown.
     el.answerBox.innerHTML = "";
-    el.explainBox.innerHTML = escapeDisplayText(q.explanation || "解説なし");
+    renderStudyExplanation(q.explanation, { heading: false });
   } else {
     el.answerBox.innerHTML = `<b>正解</b><br>${ensureCurrentQuestionAnswers(q).map(escapeDisplayText).join("\n")}`;
-    el.explainBox.innerHTML = `<b>解説</b><br>${escapeDisplayText(q.explanation || "解説なし")}`;
+    renderStudyExplanation(q.explanation, { heading: true });
   }
   el.answerBox.style.display = "none";
   el.explainBox.style.display = "none";
   if (el.studyActions) el.studyActions.classList.remove("is-floating");
-  if (choice) hideIpadAnswerInputs();
+  // The inputs of a question with blanks in its table are in the table.
+  if (choice || cellBlanks) hideIpadAnswerInputs();
   else renderIpadAnswerInputs(q);
   clearJudgeStatus();
   renderStudyChoices();
@@ -1127,6 +1145,12 @@ function showAnswerAndExplanation() {
     closeStudyBlankPopover();
     updateStudyBlankView();
   }
+  const cellState = studyCellInputState;
+  if (cellState && !cellState.revealed) {
+    // The answers are shown in the table's blanks; nothing is recorded.
+    cellState.revealed = true;
+    updateStudyCellInputs();
+  }
   el.answerBox.style.display = "block";
   el.explainBox.style.display = "block";
   requestAnimationFrame(updateFloatingStudyActions);
@@ -1149,16 +1173,25 @@ function studyBlankByLetter(letter) {
   return studyBlankState?.blanks.find(blank => blank.letter === letter) || null;
 }
 
+// The place of a blank in the question, filled by updateStudyBlankView.
+function createStudyBlankSlot(letter) {
+  const slot = document.createElement("span");
+  slot.className = "study-blank-slot";
+  slot.dataset.blankLetter = letter;
+  return slot;
+}
+
 function renderStudyBlankQuestion() {
   const state = studyBlankState;
   if (!state) return;
-  const nodes = state.parsed.segments.map(segment => {
-    if (segment.type === "text") return document.createTextNode(segment.text);
-    const slot = document.createElement("span");
-    slot.className = "study-blank-slot";
-    slot.dataset.blankLetter = segment.letter;
-    return slot;
-  });
+  // A question with a table has its blanks in the table's cells too.
+  if (textHasTable(state.question.question)) {
+    el.question.replaceChildren(...createStudyRichText(state.question.question, { blankMode: "slot" }));
+    return;
+  }
+  const nodes = state.parsed.segments.map(segment => (
+    segment.type === "text" ? document.createTextNode(segment.text) : createStudyBlankSlot(segment.letter)
+  ));
   el.question.replaceChildren(...nodes);
 }
 
@@ -1421,6 +1454,191 @@ function handleStudyBlankKeydown(event) {
   options[(index + step + options.length) % options.length].focus();
 }
 
+// A swipe that scrolls a table leaves the choices behind; they close.
+function handleStudyTableScroll(event) {
+  const popover = el.studyBlankPopover;
+  if (!popover || popover.hidden) return;
+  if (event.target?.classList?.contains("study-table-wrap")) closeStudyBlankPopover();
+}
+
+
+// ---- 表（改訂21） ----
+// Tables in a question or an explanation (revision 21): lines like
+// "| 見出し | 見出し |" are shown as a table (js/core/question-tables.js).
+// A blank 【a】 in a cell is answered there: with four choices on the iPhone
+// version, in an input on the iPad version. Text without a table is shown as
+// before.
+
+const BLANK_LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+// The nodes of a text with its tables. blankMode: "text" shows 【a】 as it is
+// written, "slot" makes the places the iPhone version fills
+// (updateStudyBlankView), "input" makes the iPad version's inputs.
+function createStudyRichText(value, { blankMode = "text" } = {}) {
+  const withInput = new Set();
+  const inline = text => {
+    if (blankMode === "text") return text ? [document.createTextNode(text)] : [];
+    return splitTextAtBlanks(text).map(segment => {
+      if (segment.type === "text") return document.createTextNode(segment.text);
+      if (blankMode === "slot") return createStudyBlankSlot(segment.letter);
+      // A blank written twice has its input at the first place.
+      const first = !withInput.has(segment.letter);
+      withInput.add(segment.letter);
+      return createStudyCellField(segment.letter, first);
+    });
+  };
+  return displayBlocks(value).flatMap(block => (
+    block.type === "table" ? [createStudyTable(block, inline)] : inline(block.text)
+  ));
+}
+
+// The table scrolls sideways by itself when it is wider than the card; its
+// first column stays in place.
+function createStudyTable(block, inline) {
+  const wrap = document.createElement("div");
+  wrap.className = "study-table-wrap";
+  const table = document.createElement("table");
+  table.className = "study-table";
+  const row = (cells, tag) => {
+    const tr = document.createElement("tr");
+    for (let index = 0; index < block.columnCount; index += 1) {
+      const cell = document.createElement(tag);
+      if (tag === "th") cell.scope = "col";
+      // Keeps a column from getting narrower than a few characters.
+      const content = document.createElement("div");
+      content.className = "study-table-cell";
+      content.append(...inline(cells[index] ?? ""));
+      cell.append(content);
+      tr.append(cell);
+    }
+    return tr;
+  };
+  const head = document.createElement("thead");
+  head.append(row(block.header, "th"));
+  const body = document.createElement("tbody");
+  body.append(...block.rows.map(cells => row(cells, "td")));
+  table.append(head, body);
+  wrap.append(table);
+  return wrap;
+}
+
+// The question text, with its tables when it has any.
+function renderStudyText(container, text) {
+  if (textHasTable(text)) container.replaceChildren(...createStudyRichText(text));
+  else container.textContent = text;
+}
+
+function renderStudyExplanation(explanation, { heading }) {
+  const value = explanation || "解説なし";
+  if (!textHasTable(value)) {
+    el.explainBox.innerHTML = heading ? `<b>解説</b><br>${escapeDisplayText(value)}` : escapeDisplayText(value);
+    return;
+  }
+  const nodes = createStudyRichText(value);
+  if (heading) {
+    const title = document.createElement("b");
+    title.textContent = "解説";
+    nodes.unshift(title, document.createElement("br"));
+  }
+  el.explainBox.replaceChildren(...nodes);
+}
+
+// The blanks of a question whose table has a blank in a cell, or null.
+function parseStudyCellBlanks(q) {
+  if (!textHasTable(q.question)) return null;
+  const parsed = parseBlankQuestion(q);
+  if (!parsed) return null;
+  const inCell = displayBlocks(q.question).some(block => block.type === "table" &&
+    [block.header, ...block.rows].some(cells => cells.some(cell => splitTextAtBlanks(cell).some(part => part.type === "blank"))));
+  return inCell ? parsed : null;
+}
+
+// A blank of the iPad version: its input (at its first place) and, after
+// 判定する or 答えを見る, the answer beside it.
+function createStudyCellField(letter, withInput) {
+  const field = document.createElement("span");
+  field.className = "study-cell-field";
+  field.dataset.blankLetter = letter;
+  if (withInput) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "study-cell-input";
+    input.dataset.answerIndex = String(BLANK_LETTERS.indexOf(letter));
+    input.placeholder = letter;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("aria-label", `空欄${letter}の答え`);
+    field.append(input);
+  } else {
+    const label = document.createElement("span");
+    label.className = "study-cell-ref";
+    label.textContent = `【${letter}】`;
+    field.append(label);
+  }
+  const answer = document.createElement("span");
+  answer.className = "study-cell-answer";
+  answer.hidden = true;
+  field.append(answer);
+  return field;
+}
+
+// Each input marked right or wrong, with the answer it should have had: the
+// answer of its blank, or, when the answers may go in any order, one of the
+// answers no input has.
+function studyCellMarks(expected, actual, ordered) {
+  const key = normalizeAnswerForComparison;
+  if (ordered) {
+    return expected.map((answer, index) => {
+      const value = actual[index] || "";
+      return { right: !!value && key(value) === key(answer), answer };
+    });
+  }
+  const left = expected.map(answer => ({ answer, key: key(answer), used: false }));
+  const marks = expected.map((_, index) => {
+    const value = actual[index] || "";
+    const hit = value ? left.find(item => !item.used && item.key === key(value)) : null;
+    if (hit) hit.used = true;
+    return { right: !!hit, answer: hit ? hit.answer : "" };
+  });
+  const rest = left.filter(item => !item.used);
+  marks.forEach(mark => {
+    if (!mark.right) mark.answer = rest.shift()?.answer ?? "";
+  });
+  return marks;
+}
+
+// After 判定する: green or red inputs, and the answer beside each wrong or
+// empty one. After 答えを見る: the answers beside the inputs.
+function updateStudyCellInputs() {
+  const state = studyCellInputState;
+  if (!state) return;
+  const marks = state.result?.marks || null;
+  el.question.querySelectorAll(".study-cell-field").forEach(field => {
+    const blank = state.parsed.blanks.find(item => item.letter === field.dataset.blankLetter);
+    if (!blank) return;
+    const mark = marks?.[blank.index] || null;
+    const input = field.querySelector(".study-cell-input");
+    if (input) {
+      input.classList.toggle("is-right", mark?.right === true);
+      input.classList.toggle("is-wrong", !!mark && !mark.right);
+      if (mark && !mark.right) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+    const answer = field.querySelector(".study-cell-answer");
+    if (!answer) return;
+    const show = mark ? !mark.right : state.revealed;
+    answer.hidden = !show;
+    if (!show) {
+      answer.replaceChildren();
+      return;
+    }
+    answer.replaceChildren(...(mark
+      ? createStudyBlankWord("study-blank-word is-correction", mark.answer, "（正答）", { prefix: "→ " })
+      : createStudyBlankWord("study-blank-word is-revealed", blank.answer, "（正答）")));
+  });
+}
+
 
 function previousQuestion() {
   if (!filteredQuestions.length) return;
@@ -1609,6 +1827,11 @@ function hideIpadAnswerInputs() {
 }
 
 function getIpadAnswerInputs() {
+  // The inputs in a table, in the order of the answers (a, b, c).
+  if (studyCellInputState) {
+    return [...el.question.querySelectorAll(".study-cell-input")]
+      .sort((first, second) => Number(first.dataset.answerIndex) - Number(second.dataset.answerIndex));
+  }
   return el.multiAnswerArea
     ? [...el.multiAnswerArea.querySelectorAll(".multi-answer-input")]
     : [];
@@ -1696,6 +1919,11 @@ function judgeIpadAnswer() {
   setQuestionState(q.id, isCorrect ? 1 : 2);
   recalcProgressFromQuestionStates();
   setJudgeStatus(statusType, statusMessage);
+  if (studyCellInputState?.questionId === q.id) {
+    // Each input in the table shows whether it is right.
+    studyCellInputState.result = { marks: studyCellMarks(expectedOriginal, inputValues, orderSensitive) };
+    updateStudyCellInputs();
+  }
   showAnswerAndExplanation();
   renderProgressTable();
   buildFilteredQuestions();
@@ -2520,6 +2748,7 @@ el.studyChoices?.addEventListener("click", handleStudyChoiceClick);
 el.choiceSubmitBtn?.addEventListener("click", submitStudyChoices);
 el.choiceRetryBtn?.addEventListener("click", retryStudyChoice);
 el.question?.addEventListener("click", handleStudyBlankClick);
+el.question?.addEventListener("scroll", handleStudyTableScroll, true);
 el.studyBlankPopover?.addEventListener("click", handleStudyBlankPopoverClick);
 document.addEventListener("pointerdown", handleStudyBlankOutsidePointer, true);
 document.addEventListener("keydown", handleStudyBlankKeydown);

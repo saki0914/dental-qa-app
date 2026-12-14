@@ -1,6 +1,7 @@
 import { formatDisplayText, normalizeQuestionAnswers } from "./text-utils.js";
 import { normalizeAnswerForComparison } from "./answer-comparison.js";
 import { parseChoiceQuestion } from "./question-choices.js";
+import { splitTextIntoBlocks } from "./question-tables.js";
 
 // 穴埋め問題の4択（改訂19）
 // Fill-in-the-blank questions answered with four choices (revision 19).
@@ -11,12 +12,14 @@ import { parseChoiceQuestion } from "./question-choices.js";
 // ones. The wrong choices are the question's own `distractors`
 // ({ "a": ["…", "…", "…"] }, written with the question); when it has none or
 // too few, they are picked from the answers of the subject's other questions.
-// The words easily taken for the answer come first: its opposite (外発的 for
-// 内発的, 下顎 for 上顎), words sharing most of it (顔面頭蓋 for 脳頭蓋) and
-// neighbouring numbers; then the question's other blanks, its chapter and its
-// subject. The picks depend only on the questions, so the confusing words are
-// there every time; only their order is shuffled. The stored question is not
-// changed, and choice questions (a. b. c. ... options) stay as they are.
+// A blank that is a whole cell of a table (改訂21) first takes the other cells
+// of its column (顎骨 for 軟組織 under どこに). Then come the words easily
+// taken for the answer: its opposite (外発的 for 内発的, 下顎 for 上顎), words
+// sharing most of it (顔面頭蓋 for 脳頭蓋) and neighbouring numbers; then the
+// question's other blanks, its chapter and its subject. The picks depend only
+// on the questions, so the confusing words are there every time; only their
+// order is shuffled. The stored question is not changed, and choice questions
+// (a. b. c. ... options) stay as they are.
 
 export const BLANK_DISTRACTOR_COUNT = 3;
 export const BLANK_DISTRACTOR_MAX_PER_BLANK = 10;
@@ -78,6 +81,20 @@ function findBlanks(text) {
   }));
 }
 
+// A text cut at its blanks: [{ type: "text", text } | { type: "blank", letter }].
+export function splitTextAtBlanks(text) {
+  const value = String(text ?? "");
+  const segments = [];
+  let cursor = 0;
+  for (const blank of findBlanks(value)) {
+    if (blank.start > cursor) segments.push({ type: "text", text: value.slice(cursor, blank.start) });
+    segments.push({ type: "blank", letter: blank.letter });
+    cursor = blank.end;
+  }
+  if (cursor < value.length) segments.push({ type: "text", text: value.slice(cursor) });
+  return segments;
+}
+
 // The letters of the blanks in a question text, in the order a, b, c.
 export function blankLettersInText(text) {
   return [...new Set(findBlanks(formatDisplayText(text)).map(blank => blank.letter))].sort();
@@ -97,17 +114,8 @@ export function parseBlankQuestion(question) {
   if (letters.size !== answers.length) return null;
   if ([...letters].some(letter => LETTERS.indexOf(letter) >= answers.length)) return null;
 
-  const segments = [];
-  let cursor = 0;
-  for (const blank of found) {
-    if (blank.start > cursor) segments.push({ type: "text", text: text.slice(cursor, blank.start) });
-    segments.push({ type: "blank", letter: blank.letter });
-    cursor = blank.end;
-  }
-  if (cursor < text.length) segments.push({ type: "text", text: text.slice(cursor) });
-
   return {
-    segments,
+    segments: splitTextAtBlanks(text),
     blanks: answers.map((answer, index) => ({ letter: LETTERS[index], index, answer })),
     ordered: answers.length === 1 || question.orderedAnswers === true
   };
@@ -373,6 +381,39 @@ function choicesInQuestion(parsed, answer) {
   return results;
 }
 
+// The words a table gives as wrong choices for a blank that is a whole cell
+// (改訂21): the other cells of its column, or of the header row for a blank in
+// the header; not the cells that have a blank themselves.
+export function tableSiblingWords(text, letter) {
+  const words = [];
+  const isWholeBlank = cell => {
+    const found = findBlanks(cell);
+    return found.length === 1 && found[0].letter === letter && found[0].start === 0 && found[0].end === cell.length;
+  };
+  const add = cell => {
+    const value = cleanText(cell);
+    if (value && !findBlanks(String(cell)).length) words.push(value);
+  };
+  for (const block of splitTextIntoBlocks(text)) {
+    if (block.type !== "table") continue;
+    block.header.forEach((cell, column) => {
+      if (isWholeBlank(cell)) block.header.forEach((other, index) => { if (index !== column) add(other); });
+    });
+    block.rows.forEach((cells, row) => {
+      cells.forEach((cell, column) => {
+        if (!isWholeBlank(cell)) return;
+        block.rows.forEach((other, index) => { if (index !== row) add(other[column] ?? ""); });
+      });
+    });
+  }
+  return [...new Set(words)];
+}
+
+// The question text again, from its parts.
+function parsedText(parsed) {
+  return parsed.segments.map(segment => segment.type === "text" ? segment.text : `【${segment.letter}】`).join("");
+}
+
 // ---- picking ----
 
 function hashText(text) {
@@ -384,9 +425,10 @@ function hashText(text) {
   return hash;
 }
 
-// The wrong choices of a blank: the question's own first, then the confusing
-// words, then words from the question, its chapter and its subject. The same
-// questions give the same words.
+// The wrong choices of a blank: the question's own first, then the other
+// cells of its table column, then the confusing words, then words from the
+// question, its chapter and its subject. The same questions give the same
+// words.
 export function pickBlankDistractors({ question, parsed = parseBlankQuestion(question), blankIndex, pool, count = BLANK_DISTRACTOR_COUNT }) {
   if (!parsed) return [];
   const blank = parsed.blanks[blankIndex];
@@ -436,6 +478,8 @@ export function pickBlankDistractors({ question, parsed = parseBlankQuestion(que
   // 0. The question's own wrong choices as written, and the choices it gives.
   take(readQuestionDistractors(question, parsed)[blank.letter] || [], { made: true, ordered: true });
   take(choicesInQuestion(parsed, answer), { made: true, ordered: true });
+  // The other cells of the blank's column, when the blank is a cell of a table.
+  take(tableSiblingWords(parsedText(parsed), blank.letter), { made: true });
   // 1. Opposite words.
   take(oppositeWordCandidates(answer)
     .filter(candidate => candidate.sure || isKnownWord(pool, candidate.text))

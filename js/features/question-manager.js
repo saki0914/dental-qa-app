@@ -24,6 +24,7 @@ import {
   restoreFailedQuestionDeletes
 } from "../core/question-image-delete.js";
 import { choiceQuestionFormatProblem } from "../core/question-choices.js";
+import { tableCellCountWarnings } from "../core/question-tables.js";
 import {
   formatDistractorsText,
   normalizeImportedDistractors,
@@ -141,6 +142,9 @@ function validateBulkImportItems(rawItems) {
     // 選択問題のつもりで形が崩れているものは、記述式で出題されることを知らせる（改訂14）。
     const choiceProblem = choiceQuestionFormatProblem({ question, answers, orderedAnswers: raw.orderedAnswers === true });
     if (choiceProblem) warnings.push(`行${rowNo}: ${choiceProblem}`);
+    // 表の行のセルの数が見出しと違うものを知らせる（改訂21）。
+    warnings.push(...tableCellCountWarnings(question, { field: "question", rowNo }));
+    warnings.push(...tableCellCountWarnings(explanation, { field: "explanation", rowNo }));
 
     // 穴埋め問題の間違いの選択肢（改訂19）。
     const distractorCheck = normalizeImportedDistractors(raw.distractors, {
