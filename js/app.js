@@ -1229,7 +1229,9 @@ function renderStudyBlankSlot(slot, blank, state) {
       { mark: right ? "right" : "wrong" }
     );
     if (!right) {
-      nodes.push(...createStudyBlankWord("study-blank-word is-correction", blank.answer, "（正答）", { prefix: "→ " }));
+      // In a table cell the answer goes on its own line below, without the arrow.
+      const prefix = slot.closest(".study-table") ? "" : "→ ";
+      nodes.push(...createStudyBlankWord("study-blank-word is-correction", blank.answer, "（正答）", { prefix }));
     }
     slot.replaceChildren(...nodes);
     return;

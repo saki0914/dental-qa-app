@@ -1415,12 +1415,11 @@
     .study-table .study-blank{min-width:3.4em;margin:0}
     .study-table .study-blank-line{width:2.2em}
     /* 答えたあとも表の幅がなるべく変わらないよう、セルの中の答えは詰めて表示する
-       （正解は色だけ、不正解は✕と、その下に正答） */
+       （正解は緑、不正解は赤の取り消し線で、その下の行に緑の正答） */
     .study-table .study-blank-word{margin:0;padding:0 .2em;border-radius:6px}
-    .study-table .study-blank-word.is-nowrap{white-space:normal}
-    .study-table .study-blank-word.is-right .study-blank-mark{display:none}
+    .study-table .study-blank-word .study-blank-mark{display:none}
+    .study-table .study-blank-word.is-wrong{text-decoration:line-through;text-decoration-thickness:1.5px}
     .study-table .study-blank-word.is-correction{display:block;width:fit-content;margin-top:.25em}
-    .study-table .study-blank-mark{width:.9em;height:.9em;margin-right:.12em}
     /* iPad版: 表の空欄は、そのセルの中に書いて答える */
     .study-cell-field{display:inline}
     .study-cell-input{

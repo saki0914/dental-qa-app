@@ -211,12 +211,15 @@ test("@authenticated 表を表として表示し、iPhone版では表の中の�
   expect(choicesB).toHaveLength(4);
   expect(choicesB).toContain("軟組織");
   expect(choicesB).toContain("顎骨");
-  await popover.locator(".study-blank-option").filter({ hasText: /^顎骨$/ }).click();
+  // 一番長い間違いを選ぶ（答えたあとも表が画面に収まるかを確かめるため）。
+  const wrongB = choicesB.filter(word => word !== "軟組織").sort((first, second) => second.length - first.length)[0];
+  await popover.locator(".study-blank-option").filter({ hasText: new RegExp(`^${wrongB}$`) }).click();
   await expect(popover).toBeHidden();
   // 選んだ言葉がセルに入り、正誤の色がつく。
   const cellB = table.locator("tbody tr:nth-child(2) td:nth-child(4)");
-  await expect(cellB.locator(".study-blank-word.is-wrong")).toHaveText("顎骨");
-  await expect(cellB.locator(".study-blank-word.is-correction")).toHaveText("→ 軟組織");
+  await expect(cellB.locator(".study-blank-word.is-wrong")).toHaveText(wrongB);
+  await expect(cellB.locator(".study-blank-word.is-correction")).toHaveText("軟組織");
+  await expect(cellB.locator(".study-blank-word.is-wrong")).toHaveCSS("text-decoration-line", "line-through");
   await pickBlank(page, "a", "歯原性");
   await expect(table.locator("tbody tr:nth-child(1) td:nth-child(2) .study-blank-word.is-right")).toHaveText("歯原性");
   await pickBlank(page, "c", "炎症性");
